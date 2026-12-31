@@ -106,12 +106,20 @@ jobs:
             mkdir -p /opt/portfolio-generator
             curl -fsSL "${RAW_BASE}/docker-compose.yml" -o /opt/portfolio-generator/docker-compose.yml
             umask 077
-            cat > /opt/portfolio-generator/.env <<EOF
-            IMAGE_NAME=${IMAGE_NAME}
-            GROQ_API_KEY=${GROQ_API_KEY}
-            APP_URL=https://portfolio.scorpionshadow.io
-            NEXT_PUBLIC_APP_URL=https://portfolio.scorpionshadow.io
-            EOF
+            EXISTING_GROQ_KEY=""
+            if [ -f /opt/portfolio-generator/.env ]; then
+              EXISTING_GROQ_KEY="$(grep -E '^GROQ_API_KEY=' /opt/portfolio-generator/.env | head -n1 | cut -d= -f2- || true)"
+            fi
+            FINAL_GROQ_KEY="${GROQ_API_KEY:-$EXISTING_GROQ_KEY}"
+            if [ -z "$FINAL_GROQ_KEY" ]; then
+              echo "WARNING: GROQ_API_KEY is empty in both GitHub Secrets and /opt/portfolio-generator/.env — CV parsing will fail until set."
+            fi
+            {
+              printf 'IMAGE_NAME=%s\n' "${IMAGE_NAME}"
+              printf 'GROQ_API_KEY=%s\n' "${FINAL_GROQ_KEY}"
+              printf 'APP_URL=https://portfolio.scorpionshadow.io\n'
+              printf 'NEXT_PUBLIC_APP_URL=https://portfolio.scorpionshadow.io\n'
+            } > /opt/portfolio-generator/.env
             umask 022
 
             # Remove legacy standalone docker-run container if not owned by Compose
