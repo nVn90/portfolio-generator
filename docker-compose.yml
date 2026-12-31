@@ -1,6 +1,6 @@
 services:
   app:
-    image: ghcr.io/${IMAGE_OWNER:-nvn90}/${IMAGE_REPO:-portfolio-generator}:${IMAGE_TAG:-latest}
+    image: ${IMAGE_NAME:-ghcr.io/nvn90/portfolio-generator:latest}
     container_name: portfolio-generator
     restart: unless-stopped
     environment:

@@ -84,38 +84,95 @@ jobs:
         uses: appleboy/ssh-action@v1.2.0
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LETSENCRYPT_EMAIL: ${{ secrets.LETSENCRYPT_EMAIL }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
           IMAGE_REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
-          envs: GROQ_API_KEY,GITHUB_TOKEN,GITHUB_ACTOR,IMAGE_REPO
+          envs: GROQ_API_KEY,LETSENCRYPT_EMAIL,GITHUB_TOKEN,GITHUB_ACTOR,IMAGE_REPO,COMMIT_SHA
           script: |
-            set -e
+            set -euo pipefail
             IMAGE_NAME="ghcr.io/${IMAGE_REPO}:latest"
             IMAGE_NAME="${IMAGE_NAME,,}"
+            RAW_BASE="https://raw.githubusercontent.com/${IMAGE_REPO}/${COMMIT_SHA}"
 
             echo "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
 
-            docker network inspect portfolio-net >/dev/null 2>&1 || docker network create portfolio-net
-            docker pull "$IMAGE_NAME"
+            # 1. Deploy portfolio-generator via Docker Compose
+            mkdir -p /opt/portfolio-generator
+            curl -fsSL "${RAW_BASE}/docker-compose.yml" -o /opt/portfolio-generator/docker-compose.yml
+            umask 077
+            cat > /opt/portfolio-generator/.env <<EOF
+            IMAGE_NAME=${IMAGE_NAME}
+            GROQ_API_KEY=${GROQ_API_KEY}
+            APP_URL=https://portfolio.scorpionshadow.io
+            NEXT_PUBLIC_APP_URL=https://portfolio.scorpionshadow.io
+            EOF
+            umask 022
 
-            docker stop portfolio-generator || true
-            docker rm portfolio-generator || true
+            # Remove legacy standalone docker-run container if not owned by Compose
+            if docker inspect portfolio-generator >/dev/null 2>&1; then
+              COMPOSE_PROJECT=$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}' portfolio-generator || true)
+              if [ -z "$COMPOSE_PROJECT" ]; then
+                docker rm -f portfolio-generator
+              fi
+            fi
 
-            docker run -d \
-              --name portfolio-generator \
-              --restart unless-stopped \
-              --network portfolio-net \
-              -p 127.0.0.1:8005:8005 \
-              -e NODE_ENV=production \
-              -e PORT=8005 \
-              -e HOSTNAME=0.0.0.0 \
-              -e APP_URL="https://portfolio.scorpionshadow.io" \
-              -e NEXT_PUBLIC_APP_URL="https://portfolio.scorpionshadow.io" \
-              -e GROQ_API_KEY="${GROQ_API_KEY}" \
-              "$IMAGE_NAME"
+            cd /opt/portfolio-generator
+            docker compose pull
+            docker compose up -d
+
+            # Wait for app health endpoint
+            for i in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:8005/api/health >/dev/null 2>&1; then
+                echo "portfolio-generator is healthy."
+                break
+              fi
+              if [ "$i" -eq 30 ]; then
+                echo "portfolio-generator failed healthcheck"
+                docker compose logs --tail=50
+                exit 1
+              fi
+              sleep 2
+            done
+
+            # 2. Ensure shared Nginx + Certbot reverse proxy is deployed
+            mkdir -p /opt/reverse-proxy/nginx/conf.d
+            curl -fsSL "${RAW_BASE}/deploy/reverse-proxy/docker-compose.yml" -o /opt/reverse-proxy/docker-compose.yml
+            curl -fsSL "${RAW_BASE}/deploy/reverse-proxy/nginx/conf.d/sites.conf" -o /opt/reverse-proxy/nginx/conf.d/sites.conf
+            curl -fsSL "${RAW_BASE}/deploy/reverse-proxy/init-certs.sh" -o /opt/reverse-proxy/init-certs.sh
+            sed -i 's/\r$//' /opt/reverse-proxy/init-certs.sh /opt/reverse-proxy/nginx/conf.d/sites.conf /opt/reverse-proxy/docker-compose.yml
+            chmod +x /opt/reverse-proxy/init-certs.sh
+
+            cd /opt/reverse-proxy
+            if docker ps --format '{{.Names}}' | grep -qx 'reverse-proxy-nginx'; then
+              echo "Nginx reverse proxy already running; reloading config..."
+              docker compose exec -T nginx nginx -t
+              docker compose exec -T nginx nginx -s reload
+            else
+              echo "Cutting over from Caddy to Nginx + Certbot..."
+              CADDY_WAS_RUNNING=0
+              if docker ps --format '{{.Names}}' | grep -qx 'drive-music-player-caddy-1'; then
+                CADDY_WAS_RUNNING=1
+                docker stop drive-music-player-caddy-1
+              fi
+
+              rollback_caddy() {
+                echo "ERROR: Nginx + Certbot bootstrap failed; restoring Caddy..."
+                docker compose -f /opt/reverse-proxy/docker-compose.yml down || true
+                if [ "$CADDY_WAS_RUNNING" -eq 1 ]; then
+                  docker start drive-music-player-caddy-1 || true
+                fi
+              }
+              trap rollback_caddy ERR
+
+              ./init-certs.sh "${LETSENCRYPT_EMAIL:-}"
+              trap - ERR
+              docker rm drive-music-player-caddy-1 || true
+            fi
 
             docker image prune -f
