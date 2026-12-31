@@ -1,0 +1,43 @@
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: reverse-proxy-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - certbot_www:/var/www/certbot:ro
+      - certbot_conf:/etc/letsencrypt:ro
+    networks:
+      - music_net
+      - atlasrag_net
+      - portfolio_net
+    command: >
+      /bin/sh -c "while :; do sleep 6h & wait $${!}; nginx -s reload; done & exec nginx -g 'daemon off;'"
+
+  certbot:
+    image: certbot/certbot:latest
+    container_name: reverse-proxy-certbot
+    restart: unless-stopped
+    volumes:
+      - certbot_www:/var/www/certbot
+      - certbot_conf:/etc/letsencrypt
+    entrypoint: >
+      /bin/sh -c "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done"
+
+volumes:
+  certbot_www:
+  certbot_conf:
+
+networks:
+  music_net:
+    external: true
+    name: drive-music-player_app_net
+  atlasrag_net:
+    external: true
+    name: atlasrag_atlasrag-net
+  portfolio_net:
+    external: true
+    name: portfolio-net

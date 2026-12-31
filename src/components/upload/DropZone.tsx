@@ -19,7 +19,7 @@ export default function DropZone({ onFileSelected, disabled }: DropZoneProps) {
       setError(null);
       const ext = "." + file.name.split(".").pop()?.toLowerCase();
       if (!ACCEPTED_EXTENSIONS.includes(ext)) {
-        setError(`Unsupported file type. Please upload a PDF, DOCX, or DOC file.`);
+        setError(`Unsupported file type. Please upload a PDF, DOCX, DOC, or TXT file.`);
         return;
       }
       if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
@@ -89,12 +89,12 @@ export default function DropZone({ onFileSelected, disabled }: DropZoneProps) {
               {isDragging ? "Drop your CV here" : "Drop your CV or click to browse"}
             </p>
             <p className="text-sm text-white/50">
-              Supports PDF, DOCX, DOC · Max {MAX_FILE_SIZE_MB} MB
+              Supports PDF, DOCX, DOC, TXT · Max {MAX_FILE_SIZE_MB} MB
             </p>
           </div>
 
           <div className="flex gap-2 flex-wrap justify-center">
-            {["PDF", "DOCX", "DOC"].map((fmt) => (
+            {["PDF", "DOCX", "DOC", "TXT"].map((fmt) => (
               <span key={fmt} className="px-3 py-1 rounded-full bg-white/10 text-white/60 text-xs font-medium border border-white/10">
                 {fmt}
               </span>

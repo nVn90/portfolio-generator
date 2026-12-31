@@ -1,30 +1,37 @@
-FROM node:18-alpine
+# syntax=docker/dockerfile:1
 
-WORKDIR /app
-
-# Install libc6-compat (needed for compatibility on Alpine)
+FROM node:20-alpine AS deps
 RUN apk add --no-cache libc6-compat
-
-# Install dependencies
+WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci
 
-# Copy the application source code
+FROM node:20-alpine AS builder
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-
-# Build arguments (injected at build time via --build-arg)
-ARG GROQ_API_KEY
-
-# Make them available as environment variables at runtime
-ENV GROQ_API_KEY=$GROQ_API_KEY
-ENV PORT=8005
-
-# Build the Next.js application
+ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
-# Expose the port (overridable via -e PORT=xxxx at runtime)
+FROM node:20-alpine AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV PORT=8005
+ENV HOSTNAME="0.0.0.0"
+
+RUN addgroup --system --gid 1001 nodejs \
+  && adduser --system --uid 1001 nextjs
+
+COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+
+USER nextjs
+
 EXPOSE 8005
 
-# Start the application — shell form so $PORT is evaluated at runtime
-CMD ["sh", "-c", "npx next start -p ${PORT}"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD wget -qO- "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1 || exit 1
 
+CMD ["node", "server.js"]

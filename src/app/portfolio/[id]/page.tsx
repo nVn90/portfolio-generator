@@ -7,7 +7,7 @@ import type { PortfolioData, ThemeId, LayoutId } from "@/types";
 import { Loader2 } from "lucide-react";
 
 interface PageProps {
-  params: Promise<{ id: string }>;
+  params: { id: string };
 }
 
 export default function PortfolioPage({ params }: PageProps) {
@@ -21,7 +21,7 @@ export default function PortfolioPage({ params }: PageProps) {
 
   useEffect(() => {
     async function load() {
-      const { id } = await params;
+      const { id } = params;
       try {
         const res = await fetch(`/api/generate-portfolio?id=${encodeURIComponent(id)}`);
         if (res.status === 404) {

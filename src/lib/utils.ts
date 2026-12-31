@@ -9,9 +9,29 @@ export function formatDate(dateStr: string): string {
   if (!dateStr || dateStr.toLowerCase() === "present") return "Present";
   try {
     const date = new Date(dateStr);
+    if (Number.isNaN(date.getTime())) return dateStr;
     return date.toLocaleDateString("en-US", { month: "short", year: "numeric" });
   } catch {
     return dateStr;
+  }
+}
+
+export function safeHref(rawUrl: string | undefined, fallbackPrefix = ""): string | undefined {
+  if (!rawUrl) return undefined;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return undefined;
+  const candidate =
+    fallbackPrefix && !/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed)
+      ? `${fallbackPrefix}${trimmed}`
+      : trimmed;
+  try {
+    const parsed = new URL(candidate);
+    if (["http:", "https:", "mailto:", "tel:"].includes(parsed.protocol)) {
+      return parsed.toString();
+    }
+    return undefined;
+  } catch {
+    return undefined;
   }
 }
 

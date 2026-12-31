@@ -10,6 +10,10 @@ permissions:
   contents: read
   packages: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
@@ -20,7 +24,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 18
+          node-version: 20
           cache: "npm"
 
       - name: Install dependencies
@@ -31,8 +35,6 @@ jobs:
 
       - name: Build Next.js application
         run: npm run build
-        env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
 
   docker-build-push:
     runs-on: ubuntu-latest
@@ -71,38 +73,49 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-          build-args: |
-            GROQ_API_KEY=${{ secrets.GROQ_API_KEY }}
-  deploy-to-ec2:
-    name: Deploy Docker Image to AWS EC2
+
+  deploy-to-vps:
+    name: Deploy Docker Image to Hostinger VPS
     needs: docker-build-push
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy via SSH to EC2
+      - name: Deploy via SSH to VPS
         uses: appleboy/ssh-action@v1.2.0
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          IMAGE_REPO: ${{ github.repository }}
         with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USER }}
-          key: ${{ secrets.EC2_SSH_KEY }}
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          envs: GROQ_API_KEY,GITHUB_TOKEN,GITHUB_ACTOR,IMAGE_REPO
           script: |
             set -e
-            IMAGE_NAME="ghcr.io/${{ github.repository }}:latest"
+            IMAGE_NAME="ghcr.io/${IMAGE_REPO}:latest"
             IMAGE_NAME="${IMAGE_NAME,,}"
 
-            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            echo "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
 
-            docker pull $IMAGE_NAME
+            docker network inspect portfolio-net >/dev/null 2>&1 || docker network create portfolio-net
+            docker pull "$IMAGE_NAME"
 
-            docker stop myproject-app || true
-            docker rm myproject-app || true
+            docker stop portfolio-generator || true
+            docker rm portfolio-generator || true
 
             docker run -d \
-              --name myproject-app \
-              --restart always \
-              -p 8005:8005 \
+              --name portfolio-generator \
+              --restart unless-stopped \
+              --network portfolio-net \
+              -p 127.0.0.1:8005:8005 \
               -e NODE_ENV=production \
               -e PORT=8005 \
-              -e GROQ_API_KEY="${{ secrets.GROQ_API_KEY }}" \
-              $IMAGE_NAME
+              -e HOSTNAME=0.0.0.0 \
+              -e APP_URL="https://portfolio.scorpionshadow.io" \
+              -e NEXT_PUBLIC_APP_URL="https://portfolio.scorpionshadow.io" \
+              -e GROQ_API_KEY="${GROQ_API_KEY}" \
+              "$IMAGE_NAME"
 
             docker image prune -f

@@ -2,17 +2,17 @@
 
 import type { ThemeConfig, WorkExperience, Education, Project, Skill, ContactInfo } from "@/types";
 import Badge from "@/components/ui/Badge";
-import { formatDate } from "@/lib/utils";
+import { formatDate, safeHref } from "@/lib/utils";
 import { Mail, Phone, Linkedin, Github, Globe, MapPin, ExternalLink } from "lucide-react";
 
 // ── Contact Section ───────────────────────────────────────────────────────────
 export function ContactSection({ contact, theme }: { contact: ContactInfo; theme: ThemeConfig }) {
   const links = [
-    { icon: Mail, value: contact.email, href: `mailto:${contact.email}`, label: contact.email },
-    { icon: Phone, value: contact.phone, href: `tel:${contact.phone}`, label: contact.phone },
-    { icon: Linkedin, value: contact.linkedin, href: contact.linkedin?.startsWith("http") ? contact.linkedin : `https://linkedin.com/in/${contact.linkedin}`, label: contact.linkedin },
-    { icon: Github, value: contact.github, href: contact.github?.startsWith("http") ? contact.github : `https://github.com/${contact.github}`, label: contact.github },
-    { icon: Globe, value: contact.website, href: contact.website, label: contact.website },
+    { icon: Mail, value: contact.email, href: safeHref(contact.email, "mailto:"), label: contact.email },
+    { icon: Phone, value: contact.phone, href: safeHref(contact.phone, "tel:"), label: contact.phone },
+    { icon: Linkedin, value: contact.linkedin, href: safeHref(contact.linkedin, "https://linkedin.com/in/"), label: contact.linkedin },
+    { icon: Github, value: contact.github, href: safeHref(contact.github, "https://github.com/"), label: contact.github },
+    { icon: Globe, value: contact.website, href: safeHref(contact.website, "https://"), label: contact.website },
     { icon: MapPin, value: contact.location, href: undefined, label: contact.location },
   ].filter((l) => l.value);
 
@@ -141,13 +141,13 @@ export function ProjectCard({ project, theme }: { project: Project; theme: Theme
           {project.name}
         </h3>
         <div className="flex gap-2 shrink-0">
-          {project.github && (
-            <a href={project.github} target="_blank" rel="noopener noreferrer" style={{ color: theme.colors.textMuted }}>
+          {safeHref(project.github, "https://github.com/") && (
+            <a href={safeHref(project.github, "https://github.com/")} target="_blank" rel="noopener noreferrer" style={{ color: theme.colors.textMuted }}>
               <Github className="w-4 h-4 hover:opacity-80" />
             </a>
           )}
-          {project.url && (
-            <a href={project.url} target="_blank" rel="noopener noreferrer" style={{ color: theme.colors.primary }}>
+          {safeHref(project.url, "https://") && (
+            <a href={safeHref(project.url, "https://")} target="_blank" rel="noopener noreferrer" style={{ color: theme.colors.primary }}>
               <ExternalLink className="w-4 h-4 hover:opacity-80" />
             </a>
           )}

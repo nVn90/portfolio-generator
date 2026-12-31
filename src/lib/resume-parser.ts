@@ -98,6 +98,7 @@ const RESUME_TOOL: Groq.Chat.ChatCompletionTool = {
 
 const MAX_RETRIES = 3;
 const RETRY_DELAY_MS = 1000; // base delay, doubles each retry
+const MAX_RESUME_CHARS = 40000;
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -106,11 +107,10 @@ function sleep(ms: number) {
 export async function parseResumeWithAI(resumeText: string): Promise<ResumeData> {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) {
-    throw new Error(
-      "GROQ_API_KEY is not configured. Please add it to your .env.local file."
-    );
+    throw new Error("AI parsing service is not configured on the server.");
   }
 
+  const normalizedText = resumeText.trim().slice(0, MAX_RESUME_CHARS);
   const client = new Groq({ apiKey });
 
   let lastError: Error = new Error("Unknown error during CV parsing.");
@@ -127,7 +127,7 @@ export async function parseResumeWithAI(resumeText: string): Promise<ResumeData>
         messages: [
           {
             role: "user",
-            content: `Extract all resume information from the following CV text. Be thorough and include every piece of information. If something is not present, use an empty string or empty array.\n\n<resume_text>\n${resumeText}\n</resume_text>`,
+            content: `Extract all resume information from the following CV text. Be thorough and include every piece of information. If something is not present, use an empty string or empty array.\n\n<resume_text>\n${normalizedText}\n</resume_text>`,
           },
         ],
       });
@@ -140,7 +140,7 @@ export async function parseResumeWithAI(resumeText: string): Promise<ResumeData>
       }
 
       let args = toolCall.function.arguments;
-      // Strip markdown codeblocks if Llama wrapped it
+      // Strip markdown codeblocks if the model wrapped it
       if (args.startsWith('```')) {
         args = args.replace(/^```json\n?/, '').replace(/\n?```$/, '');
       }

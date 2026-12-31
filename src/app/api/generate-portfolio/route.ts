@@ -1,18 +1,51 @@
 import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuidv4 } from "uuid";
 import { savePortfolio, getPortfolio } from "@/lib/storage";
-import type { PortfolioData } from "@/types";
+import { THEME_MAP } from "@/lib/themes";
+import { LAYOUT_MAP } from "@/lib/layouts";
+import type { LayoutId, PortfolioData, ThemeId } from "@/types";
 
 export const runtime = "nodejs";
+const MAX_PAYLOAD_BYTES = 512 * 1024;
+
+function getRequestOrigin(request: NextRequest): string {
+  const configured = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL;
+  if (configured) return configured.replace(/\/$/, "");
+  const proto = request.headers.get("x-forwarded-proto") ?? "http";
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "localhost:3000";
+  return `${proto}://${host}`;
+}
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const { resume, themeId, layoutId } = body;
+    const rawBody = await request.text();
+    if (Buffer.byteLength(rawBody, "utf-8") > MAX_PAYLOAD_BYTES) {
+      return NextResponse.json(
+        { error: "Payload too large." },
+        { status: 413 }
+      );
+    }
 
-    if (!resume || !themeId || !layoutId) {
+    const body = JSON.parse(rawBody);
+    const { resume, themeId, layoutId } = body ?? {};
+
+    if (!resume || typeof resume !== "object" || !themeId || !layoutId) {
       return NextResponse.json(
         { error: "Missing required fields: resume, themeId, layoutId" },
+        { status: 400 }
+      );
+    }
+
+    if (!(themeId in THEME_MAP)) {
+      return NextResponse.json(
+        { error: "Invalid themeId." },
+        { status: 400 }
+      );
+    }
+
+    if (!(layoutId in LAYOUT_MAP)) {
+      return NextResponse.json(
+        { error: "Invalid layoutId." },
         { status: 400 }
       );
     }
@@ -20,14 +53,14 @@ export async function POST(request: NextRequest) {
     const portfolioData: PortfolioData = {
       id: uuidv4(),
       resume,
-      themeId,
-      layoutId,
+      themeId: themeId as ThemeId,
+      layoutId: layoutId as LayoutId,
       createdAt: new Date().toISOString(),
     };
 
     await savePortfolio(portfolioData);
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+    const appUrl = getRequestOrigin(request);
 
     return NextResponse.json({
       id: portfolioData.id,

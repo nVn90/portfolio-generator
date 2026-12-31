@@ -1,0 +1,29 @@
+services:
+  app:
+    image: ghcr.io/${IMAGE_OWNER:-nvn90}/${IMAGE_REPO:-portfolio-generator}:${IMAGE_TAG:-latest}
+    container_name: portfolio-generator
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "8005"
+      HOSTNAME: "0.0.0.0"
+      GROQ_API_KEY: ${GROQ_API_KEY:?GROQ_API_KEY is required}
+      APP_URL: ${APP_URL:-https://portfolio.scorpionshadow.io}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-https://portfolio.scorpionshadow.io}
+    expose:
+      - "8005"
+    ports:
+      - "127.0.0.1:8005:8005"
+    networks:
+      - portfolio-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8005/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+networks:
+  portfolio-net:
+    name: portfolio-net
+    driver: bridge
